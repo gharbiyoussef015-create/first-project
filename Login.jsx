@@ -1,3 +1,7 @@
+import { supabase } from './src/assets/supabase.js'
+
+
+
 import { useState, useEffect } from 'react';
 
 function Login(){
@@ -6,35 +10,36 @@ function Login(){
     const [email, setEmail] = useState('');
     const [isLoggedIn, setIsLoggedIn] = useState(false);
     const [error,setError] = useState('');
-    const demoAccounts = [
-    { email: "admin@admin.com", password: "1234" },
-    { email: "user@test.com", password: "test123" }
-  ];
+    
+  
     const [darkmode , setDarkmode]=useState(false)
 
-    const submit = (formData) => {
-        const email=formData.get("email")
+
+
+
+    const submit = async (formData) => {
+    const email = formData.get("email")
+    const password = formData.get("password")
+    setError('');
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password
+    })
+
+    if (error) {
+        setError(error.message)
+    } else {
         setEmail(email)
-        const password=formData.get("password")
-        setError('');
- 
-        // FAKE LOGIN
-         const isValid = demoAccounts.some(
-            acc => acc.email === email && acc.password === password
-            );
- 
-            if (isValid) {
-                setIsLoggedIn(true)
-            } else {
-                setError('Invalid email or password. Try: admin@admin.com / 1234');
+        setIsLoggedIn(true)
     }
-        };
+}
+
+
+
 
     // DASHBOARD
-    const [tasks, setTasks] = useState(() => {
-        const saved = localStorage.getItem('tasks');
-        return saved ? JSON.parse(saved) : [];
-    });
+    const [tasks, setTasks] = useState([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
     const [filterPriority, setFilterPriority] = useState('');
@@ -42,40 +47,76 @@ function Login(){
     const [filterDate, setFilterDate] = useState('');
  
     useEffect(() => {
-        localStorage.setItem('tasks', JSON.stringify(tasks));
-    }, [tasks]);
+    if (isLoggedIn) {
+        async function loadTasks() {
+            const { data, error } = await supabase
+                .from('tasks')
+                .select('*')
+            
+            if (error) {
+                console.log('error:', error)
+            } else {
+                setTasks(data)
+            }
+        }
+        loadTasks()
+    }
+}, [isLoggedIn]);
  
     if (isLoggedIn) {
-        function addTask() {
-            const taskId = Date.now(); // Simple unique ID
-            setTasks(prev => [...prev, {
-                id: taskId,
-                text: '',
-                description: '',
-                date: '',
-                priority: '',
-                category: '',
-                status: ''
-            }]);
-        }
+        //add task to supabase
 
-        function clearAllTasks() {
-            setTasks([]);
-        }
+        async function addTask() {
+    const { data, error } = await supabase
+        .from('tasks')
+        .insert({
+            title: '',
+            description: '',
+            status: '',
+            priority: ''
+        })
+        .select()
+
+    if (error) {
+        console.log('error:', error)
+    } else {
+        setTasks(prev => [...prev, data[0]])
+    }
+}
+
+
+
+        async function clearAllTasks() {
+            const { error } = await supabase
+                .from('tasks')
+                .delete()
+                .neq('id', 0)  // this means "delete where id is not 0" = delete everything
+            
+                if (!error) {
+                    setTasks([])
+    }
+}
  
         function toggleDarkMode() {
             setDarkmode(prev => !prev);
         }
 
-        function updateTask(taskId, field, value) {
-            setTasks(prev => prev.map(task =>
-                task.id === taskId ? { ...task, [field]: value } : task
-            ));
-        }
+        async function updateTask(taskId, field, value) {
+            const { error } = await supabase
+            .from('tasks')
+            .update({ [field]: value })
+            .eq('id', taskId)  // "where id equals taskId"
+        
+            if (!error) {
+                setTasks(prev => prev.map(task =>
+                    task.id === taskId ? { ...task, [field]: value } : task
+                ))
+    }
+}
 
         const filteredTasks = tasks
             .filter(task => {
-                const matchesSearch = task.text.toLowerCase().includes(searchTerm.toLowerCase());
+                const matchesSearch = task.title.toLowerCase().includes(searchTerm.toLowerCase());
                 const matchesStatus = !filterStatus || task.status === filterStatus;
                 const matchesPriority = !filterPriority || task.priority === filterPriority;
                 const matchesCategory = !filterCategory || task.category === filterCategory;
@@ -149,10 +190,22 @@ function Login(){
                                 <input
                                     type="text"
                                     placeholder="title"
-                                    value={task.text}
-                                    onChange={(e) => updateTask(task.id, 'text', e.target.value)}
+                                    value={task.title}
+                                    onChange={(e) => updateTask(task.id, 'title', e.target.value)}
                                 />
-                                <button onClick={() => setTasks(prev => prev.filter(t => t.id !== task.id))}>×</button> 
+                                <button onClick={
+                                    () => {
+                                        supabase
+                                        .from('tasks')
+                                        .delete()
+                                        .eq('id', task.id)
+                                        .then(({ error }) => {
+                                            if (!error) {
+                                                setTasks(prev => prev.filter(t => t.id !== task.id))
+                                            }
+                                        })}
+                                }
+                                    >×</button> 
                                     <div>
                                  <textarea
                                     rows="3"
